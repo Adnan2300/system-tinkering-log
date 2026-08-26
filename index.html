@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>System Tinkering Log</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+  <!-- Top Navigation & Add Button -->
+  <div class="header-bar">
+    <h1>🛠 System Tinkering Log</h1>
+    <button class="btn-add-modal" onclick="openModal()" title="New Log Entry">+</button>
+  </div>
+
+  <!-- Filter Bar -->
+  <div class="card" style="margin-bottom: 1.5rem;">
+    <form method="GET" action="/" class="filter-bar">
+      <input type="text" name="query" placeholder="Search commands, notes..." value="{{ query }}">
+      <select name="service" style="width: 200px;">
+        <option value="">All Services</option>
+        {% for s in services %}
+        <option value="{{ s }}" {% if s == current_service %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn-primary">Filter</button>
+      {% if has_search %}
+      <a href="/" class="btn-primary" style="background: transparent; border: 1px solid var(--border-color); color: var(--text-muted); text-decoration: none;">Clear Search</a>
+      {% endif %}
+    </form>
+  </div>
+
+  <!-- Main Layout -->
+  <div class="app-container">
+
+    <!-- Left Sidebar: Calendar & Stats -->
+    <div class="sidebar">
+      {% if not has_search %}
+      <div class="card">
+        <div class="cal-header">
+          <select id="calMonthSelect" class="cal-select" onchange="onCalendarSelectChange()"></select>
+          <select id="calYearSelect" class="cal-select" onchange="onCalendarSelectChange()"></select>
+        </div>
+        <div class="cal-weekdays">
+          <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+        </div>
+        <div class="cal-days" id="calendarDays"></div>
+      </div>
+
+      <div class="card">
+        <h3>📊 Time Spent</h3>
+        {% if calendar_data %}
+        <table class="calendar-table">
+          <thead>
+            <tr>
+              {% macro sort_link(col, label) %}
+                {% set next_order = 'asc' if sort_by == col and order == 'desc' else 'desc' %}
+                <a href="?sort_by={{ col }}&order={{ next_order }}">
+                  {{ label }} {{ '▲' if sort_by == col and order == 'asc' else ('▼' if sort_by == col and order == 'desc' else '') }}
+                </a>
+              {% endmacro %}
+              <th>{{ sort_link('created_at', 'Date') }}</th>
+              <th>{{ sort_link('service', 'Service') }}</th>
+              <th>{{ sort_link('total_hours', 'Time') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in calendar_data %}
+            <tr>
+              <td><code style="font-size: 0.75rem;">{{ row.latest_timestamp }}</code></td>
+              <td><a href="/?service={{ row.service }}" class="tag" title="Filter by {{ row.service }}">{{ row.service }}</a></td>
+              <td><strong>{{ row.total_hours }}h</strong></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Main Content: Accordion Activity Feed -->
+    <div class="main-feed">
+      <h2>
+        Activity Feed 
+        {% if selected_date %}<span style="font-size: 0.9rem; color: var(--accent-olive);">({{ selected_date }})</span>{% endif %}
+        {% if current_service %}<span style="font-size: 0.9rem; color: var(--accent-olive);">[{{ current_service }}]</span>{% endif %}
+        {% if has_search %}<span style="font-size: 0.85rem; color: var(--text-muted);">(Filtered)</span>{% endif %}
+      </h2>
+
+      {% if grouped_logs %}
+        {% for service_name, log_list in grouped_logs.items() %}
+        <div class="accordion-group open">
+          <div class="accordion-header" onclick="toggleAccordion(this)">
+            <div class="accordion-title">
+              <span class="accordion-icon">▶</span>
+              <span>{{ service_name }}</span>
+            </div>
+            <span style="font-size: 0.8rem; color: var(--text-muted);">{{ log_list|length }} entries</span>
+          </div>
+          
+          <div class="accordion-content">
+            {% for log in log_list %}
+            <div class="log-item-card">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <div>
+                  <h3 style="margin-bottom: 4px;">{{ log.title }} <small style="font-size:0.8rem; color:var(--text-muted);">({{ log.duration_hours }} hrs)</small></h3>
+                  <small style="color: var(--accent-olive); font-family: 'Fira Code', monospace; display: block; margin-bottom: 8px;">Added: {{ log.created_at }}</small>
+                </div>
+                
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <a href="/edit/{{ log.id }}" class="btn-icon btn-icon-edit" title="Edit Entry">
+                    <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                  </a>
+                  <form action="/delete/{{ log.id }}" method="POST" style="margin: 0;">
+                    <button type="submit" class="btn-icon btn-icon-delete" title="Delete Entry" onclick="return confirm('Delete log?')">
+                      <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              {% if log.command %}
+              <pre><code>{{ log.command }}</code></pre>
+              {% endif %}
+
+              <p style="margin-top: 6px;">{{ log.description }}</p>
+
+              {% if log.screenshots %}
+              <div class="screenshot-grid">
+                {% for img in log.screenshots %}
+                <a href="/uploads/{{ img }}" target="_blank">
+                  <img src="/uploads/{{ img }}" alt="Screenshot">
+                </a>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <p style="color: var(--text-muted);">No entries match your query.</p>
+      {% endif %}
+    </div>
+
+  </div>
+
+  <!-- Modal Form Window -->
+  <div class="modal-overlay" id="addModal">
+    <div class="modal-content">
+      <span class="modal-close" onclick="closeModal()">&times;</span>
+      <h2>New Log Entry</h2>
+      <form action="/add" method="POST" enctype="multipart/form-data">
+        <label>Title</label>
+        <input type="text" name="title" required>
+
+        <div style="display: flex; gap: 15px;">
+          <div style="flex: 2;">
+            <label>Service / System Tag</label>
+            <select name="service_select" id="serviceSelect" onchange="toggleCustomTag(this)">
+              <option value="">-- Choose Existing Tag --</option>
+              {% for s in services %}
+              <option value="{{ s }}">{{ s }}</option>
+              {% endfor %}
+              <option value="__NEW__">+ Add New Tag...</option>
+            </select>
+            <input type="text" name="service_custom" id="serviceCustom" placeholder="Enter new tag name..." style="display: none;">
+          </div>
+          <div style="flex: 1;">
+            <label>Time Spent (Hours)</label>
+            <input type="number" step="0.1" name="duration_hours" value="0.5" required>
+          </div>
+        </div>
+
+        <label>Terminal Command</label>
+        <input type="text" name="command" placeholder="docker compose up -d">
+
+        <label>Description / Troubleshooting Notes</label>
+        <textarea name="description" rows="3"></textarea>
+
+        <label>Screenshots (Multiple allowed)</label>
+        <input type="file" name="screenshots" multiple accept="image/*">
+
+        <button type="submit" class="btn-primary" style="width: 100%;">Save Entry</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    function openModal() { document.getElementById('addModal').style.display = 'flex'; }
+    function closeModal() { document.getElementById('addModal').style.display = 'none'; }
+
+    function toggleAccordion(headerEl) {
+      const group = headerEl.parentElement;
+      group.classList.toggle('open');
+    }
+
+    function toggleCustomTag(selectEl) {
+      const customInput = document.getElementById('serviceCustom');
+      if (selectEl.value === '__NEW__') {
+        customInput.style.display = 'block';
+        customInput.required = true;
+      } else {
+        customInput.style.display = 'none';
+        customInput.required = false;
+      }
+    }
+
+    const sel = document.getElementById('serviceSelect');
+    if (sel && sel.options.length <= 2) {
+      sel.value = '__NEW__';
+      toggleCustomTag(sel);
+    }
+
+    // Scrollable Monthly/Yearly Calendar Engine
+    const activeDates = {{ active_dates | safe }};
+    let currentDate = new Date();
+    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+    function initCalendarHeader() {
+      const monthSel = document.getElementById('calMonthSelect');
+      const yearSel = document.getElementById('calYearSelect');
+      if (!monthSel || !yearSel) return;
+
+      monthSel.innerHTML = '';
+      monthNames.forEach((m, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.innerText = m;
+        monthSel.appendChild(opt);
+      });
+
+      yearSel.innerHTML = '';
+      const currentYr = new Date().getFullYear();
+      for (let y = currentYr - 3; y <= currentYr + 3; y++) {
+        const opt = document.createElement('option');
+        opt.value = y;
+        opt.innerText = y;
+        yearSel.appendChild(opt);
+      }
+
+      monthSel.value = currentDate.getMonth();
+      yearSel.value = currentDate.getFullYear();
+    }
+
+    function onCalendarSelectChange() {
+      const monthSel = document.getElementById('calMonthSelect');
+      const yearSel = document.getElementById('calYearSelect');
+      currentDate.setMonth(parseInt(monthSel.value));
+      currentDate.setFullYear(parseInt(yearSel.value));
+      renderCalendar();
+    }
+
+    function renderCalendar() {
+      const calDays = document.getElementById('calendarDays');
+      if (!calDays) return;
+
+      calDays.innerHTML = '';
+      const year = currentDate.getFullYear();
+      const month = currentDate.getMonth();
+
+      const firstDay = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+      for (let i = 0; i < firstDay; i++) {
+        const emptyCell = document.createElement('div');
+        emptyCell.className = 'cal-day-cell empty';
+        calDays.appendChild(emptyCell);
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const dayCell = document.createElement('a');
+        dayCell.className = 'cal-day-cell';
+        dayCell.href = `/?date=${dateStr}`;
+
+        const count = activeDates[dateStr] || 0;
+        if (count > 0) {
+          dayCell.classList.add('active-day');
+          dayCell.innerHTML = `<div>${d}</div><span class="cal-badge">${count} log${count > 1 ? 's' : ''}</span>`;
+        } else {
+          dayCell.innerText = d;
+        }
+
+        calDays.appendChild(dayCell);
+      }
+    }
+
+    initCalendarHeader();
+    renderCalendar();
+  </script>
+</body>
+</html>
